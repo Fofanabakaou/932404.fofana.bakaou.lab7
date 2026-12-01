@@ -18,22 +18,53 @@
     .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
     table { width: 100%; border-collapse: collapse; }
     th, td { text-align: left; padding: 8px; border-bottom: 1px solid #e2e8f0; }
-    #msg { min-height: 1.2em; color: #dc2626; }
-    #avg { font-weight: bold; }
+    #msg { min-height: 1.2em; color: #dc2626; margin: 8px 0 0; }
+
+    /* ---------- Карточки результата ---------- */
+    .results { display: grid; grid-template-columns: 1fr; gap: 16px; }
+    @media (min-width: 700px) { .results { grid-template-columns: 1fr 1.6fr; } }
+    .card { background: #fff; border-radius: 10px; padding: 16px; box-shadow: 0 1px 4px rgba(0,0,0,.1); }
+    .card .label { color: #64748b; font-size: .9rem; }
+    .avg-value { font-size: 2.6rem; font-weight: 700; line-height: 1.1; margin: 6px 0; }
+    .stars { color: #f59e0b; font-size: 1.4rem; letter-spacing: 2px; }
+    .stars .off { color: #e2e8f0; }
+    .status { display: inline-block; padding: 2px 10px; border-radius: 99px; font-weight: 600; font-size: .85rem; }
+    .status.ok { background: #dcfce7; color: #15803d; }
+    .status.err { background: #fee2e2; color: #b91c1c; }
+    .req { font-family: ui-monospace, Consolas, monospace; font-size: .9rem; margin: 6px 0 10px; }
+    pre { background: #0f172a; color: #e2e8f0; padding: 12px; border-radius: 8px; overflow: auto; max-height: 220px; margin: 0; font-size: .85rem; }
   </style>
 </head>
 <body>
   <header><h1>Отзывы о товаре — ЛР7, вариант 20</h1></header>
 
   <main>
+    <!-- Карточки результата -->
+    <section class="results" aria-label="Результат">
+      <!-- 1. Средний рейтинг товара (GET /api/products/:id/avgRating) -->
+      <div class="card" aria-live="polite">
+        <div class="label">Средний рейтинг товара <strong id="avg-product">—</strong></div>
+        <div class="avg-value" id="avg-value">—</div>
+        <div class="stars" id="avg-stars" aria-hidden="true"></div>
+        <div class="label" id="avg-count">Отзывов: —</div>
+      </div>
+
+      <!-- 2. Результат последнего запроса к API -->
+      <div class="card" aria-live="polite">
+        <div class="label">Последний запрос к API</div>
+        <div class="req"><span id="last-request">—</span> → <span id="last-status" class="status">—</span></div>
+        <pre id="last-body">Здесь появится ответ сервера</pre>
+      </div>
+    </section>
+
     <section class="box">
       <h2>Добавить отзыв (POST /api/reviews)</h2>
       <div class="row">
-        <input id="pid" type="number" min="1" placeholder="ID товара" value="12" style="width:110px">
-        <select id="rating">
+        <input id="pid" type="number" min="1" placeholder="ID товара" value="12" style="width:110px" aria-label="ID товара">
+        <select id="rating" aria-label="Оценка">
           <option>5</option><option>4</option><option>3</option><option>2</option><option>1</option>
         </select>
-        <input id="comment" placeholder="Комментарий" style="flex:1">
+        <input id="comment" placeholder="Комментарий" style="flex:1" aria-label="Комментарий">
         <button id="add">Добавить</button>
       </div>
       <p id="msg"></p>
@@ -42,9 +73,8 @@
     <section class="box">
       <h2>Список отзывов (GET /api/reviews)</h2>
       <div class="row">
-        <input id="filter" type="number" min="1" placeholder="Фильтр: ID товара" style="width:170px">
+        <input id="filter" type="number" min="1" placeholder="Фильтр: ID товара" style="width:170px" aria-label="Фильтр по ID товара">
         <button id="show">Показать</button>
-        <span>Средний рейтинг: <span id="avg">—</span></span>
       </div>
       <table>
         <thead><tr><th>id</th><th>Товар</th><th>Оценка</th><th>Комментарий</th><th>Дата</th><th></th></tr></thead>
@@ -56,54 +86,97 @@
   <script>
     const $ = (id) => document.getElementById(id);
 
-    // Загрузка списка (и среднего рейтинга, если выбран товар)
+    // Все запросы к API идут через эту функцию:
+    // она выполняет запрос и показывает результат в карточке «Последний запрос».
+    async function api(method, url, body) {
+      const options = { method };
+      if (body) {
+        options.headers = { 'Content-Type': 'application/json' };
+        options.body = JSON.stringify(body);
+      }
+      const res = await fetch(url, options);
+      const data = await res.json();
+
+      $('last-request').textContent = `${method} ${url}`;
+      $('last-status').textContent = `${res.status} ${res.statusText}`;
+      $('last-status').className = 'status ' + (res.ok ? 'ok' : 'err');
+      $('last-body').textContent = JSON.stringify(data, null, 2);
+
+      return { ok: res.ok, status: res.status, data };
+    }
+
+    // Карточка «Средний рейтинг»: товар из фильтра, иначе из формы добавления
+    async function loadAvg() {
+      const pid = $('filter').value || $('pid').value;
+      if (!pid) return;
+      const res = await fetch('/api/products/' + pid + '/avgRating');
+      const avg = await res.json();
+
+      $('avg-product').textContent = '№' + pid;
+      if (!res.ok || avg.avgRating === null) {
+        $('avg-value').textContent = '—';
+        $('avg-stars').textContent = '';
+        $('avg-count').textContent = res.ok ? 'Отзывов пока нет' : avg.error;
+        return;
+      }
+      $('avg-value').textContent = avg.avgRating + ' / 5';
+      const full = Math.round(avg.avgRating);
+      $('avg-stars').innerHTML = '★'.repeat(full) + '<span class="off">' + '★'.repeat(5 - full) + '</span>';
+      $('avg-count').textContent = 'Отзывов: ' + avg.count;
+    }
+
+    // Список отзывов
     async function load() {
       const pid = $('filter').value;
       const url = pid ? '/api/reviews?product_id=' + pid : '/api/reviews';
-      const reviews = await (await fetch(url)).json();
+      const { ok, data } = await api('GET', url);
 
       $('list').innerHTML = '';
-      for (const r of reviews) {
-        const tr = document.createElement('tr');
-        tr.innerHTML = `<td>${r.id}</td><td>${r.product_id}</td><td>${'★'.repeat(r.rating)}</td>
-          <td></td><td>${r.created_at}</td><td><button class="del">Удалить</button></td>`;
-        tr.children[3].textContent = r.comment; // безопасная вставка текста
-        tr.querySelector('.del').onclick = () => remove(r.id);
-        $('list').appendChild(tr);
+      if (ok) {
+        for (const r of data) {
+          const tr = document.createElement('tr');
+          tr.innerHTML = `<td>${r.id}</td><td>${r.product_id}</td><td>${'★'.repeat(r.rating)}</td>
+            <td></td><td>${r.created_at}</td><td><button class="del">Удалить</button></td>`;
+          tr.children[3].textContent = r.comment; // безопасная вставка текста (защита от XSS)
+          tr.querySelector('.del').onclick = () => remove(r.id);
+          $('list').appendChild(tr);
+        }
       }
-
-      if (pid) {
-        const avg = await (await fetch('/api/products/' + pid + '/avgRating')).json();
-        $('avg').textContent = avg.avgRating === null ? 'нет отзывов' : avg.avgRating + ' (' + avg.count + ' отз.)';
-      } else {
-        $('avg').textContent = '— (выберите товар)';
-      }
+      loadAvg();
     }
 
     // Добавление отзыва
     async function add() {
-      const res = await fetch('/api/reviews', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          product_id: Number($('pid').value),
-          rating: Number($('rating').value),
-          comment: $('comment').value
-        })
+      const { ok, status, data } = await api('POST', '/api/reviews', {
+        product_id: Number($('pid').value),
+        rating: Number($('rating').value),
+        comment: $('comment').value
       });
-      const data = await res.json();
-      $('msg').textContent = res.ok ? '' : 'Ошибка ' + res.status + ': ' + data.error;
-      if (res.ok) { $('comment').value = ''; load(); }
+      $('msg').textContent = ok ? '' : 'Ошибка ' + status + ': ' + data.error;
+      if (ok) {
+        $('comment').value = '';
+        await refreshList();
+      }
     }
 
     // Удаление отзыва
     async function remove(id) {
-      await fetch('/api/reviews/' + id, { method: 'DELETE' });
-      load();
+      const { ok } = await api('DELETE', '/api/reviews/' + id);
+      if (ok) await refreshList();
+    }
+
+    // Обновить таблицу, но оставить в карточке результат POST/DELETE
+    async function refreshList() {
+      const saved = [$('last-request').textContent, $('last-status').textContent,
+                     $('last-status').className, $('last-body').textContent];
+      await load();
+      [$('last-request').textContent, $('last-status').textContent,
+       $('last-status').className, $('last-body').textContent] = saved;
     }
 
     $('add').onclick = add;
     $('show').onclick = load;
+    $('pid').onchange = loadAvg;
     load();
   </script>
 </body>
