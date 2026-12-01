@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Отзывы о товаре — ЛР7</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, Arial, sans-serif; background: #f1f5f9; color: #0f172a; }
+    header { background: #1e3a8a; color: #fff; padding: 16px 24px; }
+    header h1 { margin: 0; font-size: 1.4rem; }
+    main { max-width: 860px; margin: 24px auto; padding: 0 16px; display: grid; gap: 16px; }
+    .box { background: #fff; border-radius: 10px; padding: 16px; box-shadow: 0 1px 4px rgba(0,0,0,.1); }
+    h2 { margin: 0 0 12px; font-size: 1.1rem; }
+    input, select, button { padding: 8px; border-radius: 6px; border: 1px solid #cbd5e1; font: inherit; }
+    button { background: #1e3a8a; color: #fff; border: 0; cursor: pointer; }
+    button.del { background: #dc2626; padding: 4px 10px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid #e2e8f0; }
+    #msg { min-height: 1.2em; color: #dc2626; }
+    #avg { font-weight: bold; }
+  </style>
+</head>
+<body>
+  <header><h1>Отзывы о товаре — ЛР7, вариант 20</h1></header>
+
+  <main>
+    <section class="box">
+      <h2>Добавить отзыв (POST /api/reviews)</h2>
+      <div class="row">
+        <input id="pid" type="number" min="1" placeholder="ID товара" value="12" style="width:110px">
+        <select id="rating">
+          <option>5</option><option>4</option><option>3</option><option>2</option><option>1</option>
+        </select>
+        <input id="comment" placeholder="Комментарий" style="flex:1">
+        <button id="add">Добавить</button>
+      </div>
+      <p id="msg"></p>
+    </section>
+
+    <section class="box">
+      <h2>Список отзывов (GET /api/reviews)</h2>
+      <div class="row">
+        <input id="filter" type="number" min="1" placeholder="Фильтр: ID товара" style="width:170px">
+        <button id="show">Показать</button>
+        <span>Средний рейтинг: <span id="avg">—</span></span>
+      </div>
+      <table>
+        <thead><tr><th>id</th><th>Товар</th><th>Оценка</th><th>Комментарий</th><th>Дата</th><th></th></tr></thead>
+        <tbody id="list"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    // Загрузка списка (и среднего рейтинга, если выбран товар)
+    async function load() {
+      const pid = $('filter').value;
+      const url = pid ? '/api/reviews?product_id=' + pid : '/api/reviews';
+      const reviews = await (await fetch(url)).json();
+
+      $('list').innerHTML = '';
+      for (const r of reviews) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${r.id}</td><td>${r.product_id}</td><td>${'★'.repeat(r.rating)}</td>
+          <td></td><td>${r.created_at}</td><td><button class="del">Удалить</button></td>`;
+        tr.children[3].textContent = r.comment; // безопасная вставка текста
+        tr.querySelector('.del').onclick = () => remove(r.id);
+        $('list').appendChild(tr);
+      }
+
+      if (pid) {
+        const avg = await (await fetch('/api/products/' + pid + '/avgRating')).json();
+        $('avg').textContent = avg.avgRating === null ? 'нет отзывов' : avg.avgRating + ' (' + avg.count + ' отз.)';
+      } else {
+        $('avg').textContent = '— (выберите товар)';
+      }
+    }
+
+    // Добавление отзыва
+    async function add() {
+      const res = await fetch('/api/reviews', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          product_id: Number($('pid').value),
+          rating: Number($('rating').value),
+          comment: $('comment').value
+        })
+      });
+      const data = await res.json();
+      $('msg').textContent = res.ok ? '' : 'Ошибка ' + res.status + ': ' + data.error;
+      if (res.ok) { $('comment').value = ''; load(); }
+    }
+
+    // Удаление отзыва
+    async function remove(id) {
+      await fetch('/api/reviews/' + id, { method: 'DELETE' });
+      load();
+    }
+
+    $('add').onclick = add;
+    $('show').onclick = load;
+    load();
+  </script>
+</body>
+</html>
